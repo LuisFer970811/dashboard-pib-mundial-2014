@@ -1,0 +1,230 @@
+---
+title: "Dashboard PIB Mundial 2014"
+author: "Luis Fernando Ayala"
+date: "`r format(Sys.Date())`"
+output: 
+  flexdashboard::flex_dashboard:
+    orientation: rows
+    theme: flatly
+    vertical_layout: fill
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+
+library(tidyverse)
+library(plotly)
+library(DT)
+library(flexdashboard)
+library(scales)
+library(countrycode)
+
+# Leer datos desde la web
+gdp_url <- "https://raw.githubusercontent.com/plotly/datasets/master/2014_world_gdp_with_codes.csv"
+
+gdp <- readr::read_csv(gdp_url) %>% 
+  rename(
+    country      = COUNTRY,
+    gdp_billions = `GDP (BILLIONS)`,
+    code         = CODE
+  ) %>% 
+  mutate(
+    continent = countrycode(code, origin = "iso3c", destination = "continent")
+  ) %>% 
+  arrange(desc(gdp_billions))
+
+# Métricas resumen
+n_countries        <- dplyr::n_distinct(gdp$country)
+total_gdp_num      <- sum(gdp$gdp_billions, na.rm = TRUE)
+total_gdp_lbl      <- scales::comma(total_gdp_num, accuracy = 1)
+top_country        <- gdp$country[1]
+top_country_gdp_num <- gdp$gdp_billions[1]
+top_country_gdp_lbl <- scales::comma(top_country_gdp_num, accuracy = 1)
+
+# RESUMEN POR CONTINENTE (NUEVO)
+gdp_continent <- gdp %>%
+  filter(!is.na(continent)) %>%            # quitar países sin continente
+  mutate(
+    continent = recode(                    # nombres más bonitos
+      continent,
+      "Africa"   = "África",
+      "Asia"     = "Asia",
+      "Europe"   = "Europa",
+      "Americas" = "Américas",
+      "Oceania"  = "Oceanía",
+      "North America" = "N. América"
+    )
+  ) %>%
+  group_by(continent) %>%
+  summarise(total_gdp = sum(gdp_billions, na.rm = TRUE)) %>%
+  arrange(desc(total_gdp))
+
+
+```
+
+Row {data-height=160}
+-------------------------------------
+### PAISES
+
+```{r}
+valueBox(
+value   = n_countries,
+caption = "Países en la base",
+icon    = "fa-globe",
+color   = "primary"
+)
+
+```
+
+### PIB MUNDIAL
+
+
+```{r}
+valueBox(
+value   = paste0(total_gdp_lbl, " B"),
+caption = "PIB mundial total (miles de millones USD)",
+icon    = "fa-dollar-sign",
+color   = "success"
+)
+
+```
+
+### MAYOR PIB
+
+```{r}
+valueBox(
+value = top_country,
+caption = paste0("Mayor PIB: ", top_country_gdp_lbl, " B"),
+icon = "fa-chart-line",
+color = "warning"
+)
+```
+
+Row {data-height=650}
+-------------------------------------
+
+### Mapa mundial
+
+```{r}
+plot_ly(
+  data = gdp,
+  type = "choropleth",
+  locations = ~code,
+  z = ~gdp_billions,
+  text = ~paste0(
+    country,
+    "<br>PIB: ",
+    scales::comma(gdp_billions, accuracy = 1),
+    " B USD"
+  ),
+  hoverinfo = "text",
+  colors = "Blues",
+  marker = list(line = list(color = "rgb(255,255,255)", width = 0.5))
+) %>%
+  colorbar(title = "PIB (B USD)") %>%
+  layout(
+    title = list(
+      text = "PIB Mundial (2014) en miles de millones USD",
+      x = 0.5
+    ),
+    margin = list(l = 0, r = 0, t = 50, b = 0),
+    geo = list(
+      showframe      = FALSE,
+      showcoastlines = FALSE,
+      projection     = list(type = "equirectangular"),
+      bgcolor        = "rgba(0,0,0,0)"
+    )
+  )
+
+```
+
+### Ranking de países
+
+```{r}
+tabla_gdp <- gdp %>%
+select(country, code, gdp_billions)
+
+datatable(
+tabla_gdp,
+rownames = FALSE,
+colnames = c("País", "Código", "PIB (miles de millones USD)"),
+options = list(
+pageLength = 15,
+autoWidth  = TRUE
+)
+) %>%
+formatRound("gdp_billions", digits = 0)
+
+```
+
+### Top 20 países por PIB
+
+```{r}
+
+gdp_top20 <- gdp %>%
+slice_max(gdp_billions, n = 20)
+
+gdp_top20 %>% 
+  ggplot(aes(x = reorder(country, gdp_billions), y = gdp_billions)) +
+  geom_col(fill = "#2C3E50") +
+  geom_text(aes(label = scales::comma(gdp_billions, accuracy = 1)),
+            hjust = -0.1, size = 3) +
+  coord_flip(clip = "off") +
+  labs(
+    title = "Top 20 países por PIB (2014)",
+    x = "",
+    y = "PIB (miles de millones USD)"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title         = element_text(face = "bold", hjust = 0.5),
+    axis.text.y        = element_text(size = 9),
+    panel.grid.major.y = element_blank(),
+    plot.margin        = margin(r = 30)
+  )
+
+
+```
+
+
+### CONTINENTE
+
+```{r}
+gdp_continent %>% 
+  ggplot(aes(x = reorder(continent, total_gdp), 
+             y = total_gdp,
+             fill = continent)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(
+    aes(label = scales::comma(total_gdp, accuracy = 1)),
+    hjust = -0.1, 
+    size = 3.5, 
+    color = "#2C3E50"
+  ) +
+  scale_fill_manual(values = rep("#18BC9C", nrow(gdp_continent))) +  # mismo color para todos
+  coord_flip(clip = "off") +
+  labs(
+    title = "PIB total por continente (2014)",
+    x = "",
+    y = "PIB (miles de millones USD)"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    axis.text.y = element_text(size = 9),
+    panel.grid.major.y = element_blank(),
+    plot.margin = margin(r = 30)
+  )
+
+```
+
+Row {data-height=25}
+-------------------------------------
+
+<div style="text-align:center; font-size:15px; line-height:1.6; margin-top:10px;">
+
+Este dashboard explora el <b>PIB (Producto Interior Bruto)</b> de <b>222 países</b> en 2014.  Incluye <b>métricas globales</b>, un <b>mapa mundial interactivo</b>, un <b>ranking filtrable</b>, el <b>Top 20 por país</b> y un <b>resumen agregado por continente</b>.<br>
+
+<b>Elaborado por:</b> Luis Fernando Ayala Paguay
+
+</div>
